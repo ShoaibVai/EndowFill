@@ -1,9 +1,9 @@
 /**
  * pdfRaster.ts — Client-side rasterization for the AI endpoints.
  *
- * The Fastify AI server stays thin (images → OpenRouter → JSON), so PDFs
- * are rasterized HERE in the browser with the same pdf.js instance the
- * review UI already uses, then uploaded as JPEG pages:
+ * The Fastify AI server proxies requests to OpenCode Go (DeepSeek V4.1 Flash
+ * 1214) when configured, so PDFs are rasterized HERE in the browser with the
+ * same pdf.js instance the review UI already uses, then uploaded as JPEG pages:
  *
  *   PDF  → one JPEG per page at the requested DPI (white background)
  *   PNG/JPG → passed through unchanged as a single page (no re-encode)

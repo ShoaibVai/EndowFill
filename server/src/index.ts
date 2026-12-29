@@ -5,15 +5,16 @@
  * endpoints consumed by the SPA, PLUS the built frontend as a static site
  * with an SPA fallback — one process, one Render web service.
  *
- *   GET  /api/health             → { ok, model }
+ *   GET  /api/health             → { ok, model, engine, ready }
  *   POST /api/ai/ocr             → page markdown + layout detections
  *   POST /api/ai/extract         → structured items from an OCR result
  *   POST /api/ai/detect-fields   → fillable fields on a blank form
  *   GET  /*                      → static SPA (fallback to /index.html)
  *
- * All three AI routes run PaddleOCR ONNX models locally — no external API
- * keys. Errors are serialized as `{ message, code }` — the exact shape the
- * frontend's ApiError (utils/apiClient.ts) surfaces to the user.
+ * When OPENCODE_GO_API_KEY is configured, the three AI routes call OpenCode Go
+ * (default model: deepseek-v4.1-flash). Otherwise they fall back to local
+ * PaddleOCR ONNX models. Errors are serialized as `{ message, code }` — the
+ * exact shape the frontend's ApiError (utils/apiClient.ts) surfaces to the user.
  */
 
 import Fastify from 'fastify';
@@ -139,9 +140,9 @@ app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: Fastif
 
 app.get('/api/health', async () => ({
   ok: true,
-  model: config.ocrModelPreset,
-  engine: 'paddle-ocr-onnx',
-  ready: isReady(),
+  model: config.openCodeGoApiKey ? config.openCodeGoModel : config.ocrModelPreset,
+  engine: config.openCodeGoApiKey ? 'opencode-go' : 'paddle-ocr-onnx',
+  ready: config.openCodeGoApiKey ? true : isReady(),
 }));
 
 // Apply the AI rate limiter to the three model routes.
@@ -170,16 +171,21 @@ app.setNotFoundHandler((request, reply) => {
 
 try {
   await app.listen({ port: config.port, host: config.host });
-  app.log.info(
-    `EndowFill server listening on ${config.host}:${config.port} (OCR: ${config.ocrModelPreset} onnx)`
-  );
-
-  // Render sets OCR_WARMUP=1 so the first real request never pays model-load
-  // latency (important on free instances that sleep and cold-start).
-  if (process.env.OCR_WARMUP === '1') {
-    initialize()
-      .then(() => app.log.info('OCR engine warm — models loaded.'))
-      .catch((error) => app.log.error(`OCR warmup failed: ${error instanceof Error ? error.message : error}`));
+  if (config.openCodeGoApiKey) {
+    app.log.info(
+      `EndowFill server listening on ${config.host}:${config.port} (OpenCode Go: ${config.openCodeGoModel})`
+    );
+  } else {
+    app.log.info(
+      `EndowFill server listening on ${config.host}:${config.port} (OCR fallback: ${config.ocrModelPreset} onnx)`
+    );
+    // Render sets OCR_WARMUP=1 so the first real request never pays model-load
+    // latency (important on free instances that sleep and cold-start).
+    if (process.env.OCR_WARMUP === '1') {
+      initialize()
+        .then(() => app.log.info('OCR engine warm — models loaded.'))
+        .catch((error) => app.log.error(`OCR warmup failed: ${error instanceof Error ? error.message : error}`));
+    }
   }
 } catch (error) {
   app.log.error(error);

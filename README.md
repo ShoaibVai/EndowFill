@@ -1,6 +1,6 @@
 # EndowFill
 
-A collaborative PDF template editor and bulk generation tool built with React, TypeScript, and Vite — with AI-assisted form scanning that runs **100% self-hosted** (local PaddleOCR ONNX models, no external AI API keys).
+A collaborative PDF template editor and bulk generation tool built with React, TypeScript, and Vite — with AI-assisted form scanning powered by **OpenCode Go (`deepseek-v4.1-flash` / DeepSeek V4.1 Flash 1214)** and a local PaddleOCR ONNX fallback.
 
 ## Features
 
@@ -17,11 +17,10 @@ A collaborative PDF template editor and bulk generation tool built with React, T
 - **Custom filenames** - Pattern-based naming using your data fields
 - **Progress tracking** - Real-time generation progress with pause/resume support
 
-### AI Document Scanning (self-hosted OCR)
-- **OCR any PDF/image** - PP-OCRv6 ONNX models run inside the server process: page markdown transcripts + per-line detection boxes
-- **Structured extraction** - Deterministic label/value pairing with category classification (identity, contact, address, date, id numbers…)
-- **Form field detection** - Geometry heuristics find fillable text fields (underlines), checkbox groups (square outlines), signature and photo areas on blank forms
-- No OpenRouter/OpenAI/API keys — everything runs on your own server
+### AI Document Scanning (OpenCode Go + local OCR fallback)
+- **OCR any PDF/image** - Vision-enabled `deepseek-v4.1-flash` via OpenCode Go (or local PP-OCRv6 ONNX fallback when `OPENCODE_GO_API_KEY` is unset) produces page markdown transcripts and detection boxes
+- **Structured extraction** - AI-driven label/value extraction with category classification (identity, contact, address, date, id numbers…)
+- **Form field detection** - AI-driven detection of fillable text fields, checkbox groups, signature, and photo areas on blank forms
 
 ### Workspace Collaboration
 - **Multi-user workspaces** - Organize templates into shared workspaces
@@ -89,7 +88,11 @@ cd server && npm install && cd ..
 1. Copy `.env.example` to `.env.local` and fill in:
    - `VITE_SUPABASE_URL` - Your Supabase project URL
    - `VITE_SUPABASE_PUBLISHABLE_KEY` - Your anon/public key
-2. (Optional) `server/.env`: set `SUPABASE_JWT_SECRET` to require auth on `/api/ai/*`.
+2. Create `server/.env` (gitignored) and set:
+   - `OPENCODE_GO_API_KEY` - Your OpenCode Console API key (`oc_sk_...`)
+   - `OPENCODE_GO_MODEL=deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214, default)
+   - `OPENCODE_GO_BASE_URL=https://opencode.ai/inference/go/openai/v1` (default)
+   - (Optional) `SUPABASE_JWT_SECRET` to require auth on `/api/ai/*`.
 
 ### Development
 

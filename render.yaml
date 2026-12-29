@@ -21,6 +21,12 @@ services:
     healthCheckPath: /api/health
     autoDeployTrigger: commit
     envVars:
+      - key: OPENCODE_GO_API_KEY
+        sync: false # Prompt for the value in the Render dashboard
+      - key: OPENCODE_GO_MODEL
+        value: deepseek-v4.1-flash
+      - key: OPENCODE_GO_BASE_URL
+        value: https://opencode.ai/inference/go/openai/v1
       - key: SUPABASE_JWT_SECRET
         sync: false # Prompt for the value in the Render dashboard
       - key: OCR_MODEL_PRESET

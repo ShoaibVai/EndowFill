@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.2.0",
   "type": "module",
-  "description": "EndowFill backend - local PaddleOCR ONNX OCR, rule-based extraction and form-field detection. No external API keys.",
+  "description": "EndowFill backend - OpenCode Go (DeepSeek V4.1 Flash 1214) with local PaddleOCR ONNX fallback.",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
