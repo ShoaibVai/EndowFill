@@ -156,6 +156,174 @@ export async function generateExcelTemplate(
 }
 
 // ---------------------------------------------------------------------------
+// Date & cell text formatting helpers
+// ---------------------------------------------------------------------------
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_LONG = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/**
+ * Format an ExcelJS UTC Date value according to the cell's number format.
+ *
+ * ExcelJS converts Excel date serials to Date objects at UTC midnight and its
+ * `cell.text` calls `Date.prototype.toString()`, leaking local timezones like
+ * "Thu Nov 09 2006 06:00:00 GMT+0600 (Bangladesh Standard Time)".
+ * Using UTC getters preserves the exact calendar date across all timezones.
+ */
+export function formatExcelDate(date: Date, numFmt?: string): string {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + 1;
+  const day = date.getUTCDate();
+  const hours24 = date.getUTCHours();
+  const minutes = date.getUTCMinutes();
+  const seconds = date.getUTCSeconds();
+  const dayOfWeek = date.getUTCDay();
+  const fallback = `${month}/${day}/${year}`;
+
+  const firstSection = (numFmt ?? '').split(';')[0]?.trim() ?? '';
+  // Built-in Excel numFmtId 14 (default Short Date) is mapped by ExcelJS to
+  // "mm-dd-yy", even though Excel displays it as "M/D/YYYY" (e.g. 11/9/2006).
+  if (
+    !firstSection ||
+    /^general$/i.test(firstSection) ||
+    firstSection === '@' ||
+    firstSection.toLowerCase() === 'mm-dd-yy'
+  ) {
+    return fallback;
+  }
+
+  // Strip locale/color bracket tags like [$-409] or [Red] while keeping literals.
+  const cleaned = firstSection.replace(/\[[^\]]*\]/g, '').trim();
+  if (!cleaned) return fallback;
+
+  type Token =
+    | { kind: 'literal'; value: string }
+    | { kind: 'fmt'; value: string; lower: string };
+
+  const tokenRe =
+    /"([^"]*)"|\\(.)|(AM\/PM|am\/pm|A\/P|a\/p|yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s)/gi;
+
+  const tokens: Token[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(cleaned)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push({ kind: 'literal', value: cleaned.slice(lastIndex, match.index) });
+    }
+    if (match[1] !== undefined) {
+      tokens.push({ kind: 'literal', value: match[1] });
+    } else if (match[2] !== undefined) {
+      tokens.push({ kind: 'literal', value: match[2] });
+    } else if (match[3] !== undefined) {
+      tokens.push({ kind: 'fmt', value: match[3], lower: match[3].toLowerCase() });
+    }
+    lastIndex = tokenRe.lastIndex;
+  }
+  if (lastIndex < cleaned.length) {
+    tokens.push({ kind: 'literal', value: cleaned.slice(lastIndex) });
+  }
+
+  const fmtTokens = tokens.filter((t): t is Extract<Token, { kind: 'fmt' }> => t.kind === 'fmt');
+  if (fmtTokens.length === 0) return fallback;
+
+  const hasAmPm = fmtTokens.some((t) => t.lower === 'am/pm' || t.lower === 'a/p');
+  const displayHour = hasAmPm ? hours24 % 12 || 12 : hours24;
+
+  // Map each format token to its adjacent format tokens (ignoring literals) so
+  // "m"/"mm" is treated as minutes after "h" or before "s", and month otherwise.
+  const isMinuteToken = new WeakSet<Token>();
+  for (let i = 0; i < fmtTokens.length; i++) {
+    const t = fmtTokens[i];
+    if (t.lower !== 'm' && t.lower !== 'mm') continue;
+    const prev = fmtTokens[i - 1]?.lower;
+    const next = fmtTokens[i + 1]?.lower;
+    if (prev === 'h' || prev === 'hh' || next === 's' || next === 'ss') {
+      isMinuteToken.add(t);
+    }
+  }
+
+  return tokens
+    .map((token) => {
+      if (token.kind === 'literal') return token.value;
+      switch (token.lower) {
+        case 'yyyy':
+          return String(year);
+        case 'yy':
+          return String(year).slice(-2);
+        case 'mmmm':
+          return MONTHS_LONG[month - 1];
+        case 'mmm':
+          return MONTHS_SHORT[month - 1];
+        case 'mm':
+          return pad2(isMinuteToken.has(token) ? minutes : month);
+        case 'm':
+          return String(isMinuteToken.has(token) ? minutes : month);
+        case 'dddd':
+          return DAYS_LONG[dayOfWeek];
+        case 'ddd':
+          return DAYS_SHORT[dayOfWeek];
+        case 'dd':
+          return pad2(day);
+        case 'd':
+          return String(day);
+        case 'hh':
+          return pad2(displayHour);
+        case 'h':
+          return String(displayHour);
+        case 'ss':
+          return pad2(seconds);
+        case 's':
+          return String(seconds);
+        case 'am/pm': {
+          const isLower = token.value === token.lower;
+          const period = hours24 < 12 ? 'AM' : 'PM';
+          return isLower ? period.toLowerCase() : period;
+        }
+        case 'a/p': {
+          const isLower = token.value === token.lower;
+          const period = hours24 < 12 ? 'A' : 'P';
+          return isLower ? period.toLowerCase() : period;
+        }
+        default:
+          return token.value;
+      }
+    })
+    .join('')
+    .trim();
+}
+
+function extractDateValue(value: ExcelJS.CellValue): Date | null {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (value && typeof value === 'object' && 'result' in value) {
+    const result = (value as { result?: unknown }).result;
+    if (result instanceof Date) {
+      return Number.isNaN(result.getTime()) ? null : result;
+    }
+  }
+  return null;
+}
+
+/** Read trimmed display text from an ExcelJS cell, formatting Date values cleanly. */
+function getCellText(cell: ExcelJS.Cell): string {
+  const dateValue = extractDateValue(cell.value);
+  if (dateValue) {
+    return formatExcelDate(dateValue, cell.numFmt);
+  }
+  return cell.text?.toString().trim() ?? '';
+}
+
+// ---------------------------------------------------------------------------
 // Parse uploaded Excel
 // ---------------------------------------------------------------------------
 
@@ -185,7 +353,7 @@ export async function parseExcelFile(file: File): Promise<{
   const rawHeaders: string[] = [];
   const firstRow = sheet.getRow(1);
   firstRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-    rawHeaders[colNumber - 1] = cell.text?.toString().trim() || `Column ${colNumber}`;
+    rawHeaders[colNumber - 1] = getCellText(cell) || `Column ${colNumber}`;
   });
 
   // Strip the " (TRUE/FALSE)" suffix we add to checkbox columns so the header
@@ -219,7 +387,7 @@ export async function parseExcelFile(file: File): Promise<{
     let hasData = false;
     headers.forEach((header, idx) => {
       const cell = row.getCell(idx + 1);
-      const val = cell.text?.toString().trim() ?? '';
+      const val = getCellText(cell);
       record[header] = val;
       if (val) hasData = true;
     });
